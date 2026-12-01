@@ -520,12 +520,13 @@ class SameStoryTests(unittest.TestCase):
 class ShortsSourcesTests(unittest.TestCase):
     def test_feed_list_keeps_daily_bulletin_separate_and_limits_the_largest_feed(self):
         sources = {source.id: source for source in load_sources(ROOT / "config" / "shorts_sources.yaml")}
-        self.assertEqual(set(sources), {"ego", "otvfoco", "leodias", "metropoles", "popline", "papelpop", "quem"})
+        self.assertEqual(set(sources), {"otvfoco", "leodias", "metropoles", "popline", "papelpop", "quem"})
         self.assertEqual(sources["quem"].max_entries, 30)
         self.assertEqual(sources["quem"].summary_chars, 220)
-        self.assertIsNone(sources["ego"].max_entries)
+        self.assertNotIn("ego", sources)
         daily = {source.id for source in load_sources(ROOT / "config" / "sources.yaml")}
         self.assertIn("extra_famosos", daily)
+        self.assertIn("ego", daily)
 
     def test_collect_respects_per_source_limits(self):
         from src.scraper.rss import collect_news

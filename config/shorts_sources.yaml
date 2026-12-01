@@ -4,14 +4,9 @@
 # the candidates. Gossip about musicians is what this channel's hits are made of.
 # Hugo Gloss is left out on purpose: 13 of 33 sampled titles carried photo captions or
 # their own text a second time, and the other outlets here cover the same stories.
+# G1 left on 2026-12-01: its November Shorts had a median of 685 views against 1,896 for
+# Quem, mostly foreign acts, lawsuits and reviews, while it filled 40% of the candidates.
 sources:
-  - id: ego
-    name: G1
-    type: rss
-    url: https://g1.globo.com/rss/g1/pop-arte/
-    category: celebridades
-    weight: 0.9
-
   - id: otvfoco
     name: TV Foco
     type: rss

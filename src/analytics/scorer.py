@@ -19,12 +19,13 @@ from ..config import settings
 from ..editorial import find_known_music_act, is_music_news
 from ..models import NewsItem
 from ..storage import Store
-from .momentum import Heat, MomentumProfile
+from .momentum import Heat, MomentumProfile, _age_days
 
 log = logging.getLogger(__name__)
 
 # Hit follow-ups were validated on Shorts only; the long-form bulletins have no such evidence.
 _MOMENTUM_STAGES = {"fresh", "fallback"}
+SOURCE_SHRINK = 8
 
 _TOKEN_RE = re.compile(r"[0-9A-Za-zÀ-ÖØ-öø-ÿ]+")
 _STOPWORDS = {
@@ -249,6 +250,11 @@ def _performance(row: dict[str, object]) -> float:
     return math.log1p(views) + 1.75 * math.log1p(subscribers)
 
 
+def _source_performance(row: dict[str, object]) -> float:
+    views = max(int(row.get("view_count") or 0), int(row.get("public_view_count") or 0))
+    return _performance({**row, "view_count": views})
+
+
 def _avg(values: list[float], fallback: float) -> float:
     return mean(values) if values else fallback
 
@@ -411,13 +417,32 @@ def select_best_candidates(
     category_scores: dict[str, list[float]] = defaultdict(list)
     token_scores: dict[str, list[float]] = defaultdict(list)
 
-    for row, perf in zip(examples, scores):
+    learning_examples = examples
+    learning_scores = scores
+    source_baseline = baseline
+    shrink = 0
+    if stage.split(":")[0] in _MOMENTUM_STAGES:
+        now = datetime.now(timezone.utc)
+        usable = [
+            row for row in examples
+            if row.get("content_format") == "short"
+            and (age := _age_days(row, now)) is not None
+            and 3 <= age <= 120
+        ]
+        if len(usable) >= 20:
+            learning_examples = usable
+            learning_scores = [_source_performance(row) for row in usable]
+            source_baseline = mean(learning_scores)
+            shrink = SOURCE_SHRINK
+
+    for row, perf in zip(learning_examples, learning_scores):
         source = str(row.get("source_id") or "")
         category = str(row.get("category") or "")
         if source:
             source_scores[source].append(perf)
         if category:
             category_scores[category].append(perf)
+    for row, perf in zip(examples, scores):
         for token in set(_tokens(str(row.get("title") or ""))):
             token_scores[token].append(perf)
 
@@ -429,8 +454,16 @@ def select_best_candidates(
             for token in set(title_tokens)
             if len(token_scores[token]) >= 2
         ]
-        source_part = _avg(source_scores[item.source_id], baseline)
-        category_part = _avg(category_scores[item.category], baseline)
+        source_values = source_scores[item.source_id]
+        category_values = category_scores[item.category]
+        source_part = (
+            (sum(source_values) + shrink * source_baseline) / (len(source_values) + shrink)
+            if source_values or shrink else source_baseline
+        )
+        category_part = (
+            (sum(category_values) + shrink * source_baseline) / (len(category_values) + shrink)
+            if category_values or shrink else source_baseline
+        )
         token_part = _avg(token_values, baseline)
         freshness = _freshness_score(item)
         drama = _drama_score(item)
@@ -451,7 +484,7 @@ def select_best_candidates(
             + heat.bonus
         )
         reason = (
-            f"source={source_part:.2f} category={category_part:.2f} "
+            f"source={source_part:.2f} source_n={len(source_values)} category={category_part:.2f} "
             f"tokens={token_part:.2f} fresh={freshness:.2f} "
             f"drama={drama:.2f} topic={topic_prior:.2f} "
             f"topic_lift={topic_lift:.2f} "
